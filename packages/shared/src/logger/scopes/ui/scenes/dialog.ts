@@ -1,0 +1,36 @@
+// free signals: https://194-242-56-10.sslip.io/m/gh
+import { BaseScene } from '../../../base/baseScene';
+import { LogToLocal, LogToServer } from '../../../base/decorators';
+
+export interface IDialogParams {
+  /**
+   * Dialog tracking ID or testID for identification
+   */
+  trackId: string;
+}
+
+export class DialogScene extends BaseScene {
+  @LogToServer()
+  @LogToLocal()
+  public dialogOpen(params: IDialogParams) {
+    return params;
+  }
+
+  @LogToServer()
+  @LogToLocal()
+  public dialogClose(params: IDialogParams) {
+    return params;
+  }
+
+  @LogToServer()
+  @LogToLocal()
+  public dialogConfirm(params: IDialogParams) {
+    return params;
+  }
+
+  @LogToServer()
+  @LogToLocal()
+  public dialogCancel(params: IDialogParams) {
+    return params;
+  }
+}

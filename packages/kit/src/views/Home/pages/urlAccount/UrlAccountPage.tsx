@@ -1,0 +1,332 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+
+import { cloneDeep } from 'lodash';
+import { useIntl } from 'react-intl';
+
+import {
+  NavBackButton,
+  Page,
+  SizableText,
+  Spinner,
+  Stack,
+  rootNavigationRef,
+} from '@onekeyhq/components';
+import backgroundApiProxy from '@onekeyhq/kit/src/background/instance/backgroundApiProxy';
+import { AccountSelectorProviderMirror } from '@onekeyhq/kit/src/components/AccountSelector';
+import useAppNavigation from '@onekeyhq/kit/src/hooks/useAppNavigation';
+import { useAppRoute } from '@onekeyhq/kit/src/hooks/useAppRoute';
+import { ProviderJotaiContextAccountOverview } from '@onekeyhq/kit/src/states/jotai/contexts/accountOverview';
+import { useSelectedAccount } from '@onekeyhq/kit/src/states/jotai/contexts/accountSelector';
+import { useAccountSelectorLazyAction } from '@onekeyhq/kit/src/states/jotai/contexts/accountSelector/actionsLazy';
+import { useJotaiContextRootStore } from '@onekeyhq/kit/src/states/jotai/utils/useJotaiContextRootStore';
+import { EJotaiContextStoreNames } from '@onekeyhq/kit-bg/src/states/jotai/atoms';
+import { getNetworkIdsMap } from '@onekeyhq/shared/src/config/networkIds';
+import { WALLET_TYPE_WATCHING } from '@onekeyhq/shared/src/consts/dbConsts';
+import { IMPL_EVM } from '@onekeyhq/shared/src/engine/engineConsts';
+import errorToastUtils from '@onekeyhq/shared/src/errors/utils/errorToastUtils';
+import { ETranslations } from '@onekeyhq/shared/src/locale';
+import { defaultLogger } from '@onekeyhq/shared/src/logger/logger';
+import platformEnv from '@onekeyhq/shared/src/platformEnv';
+import { ETabMarketRoutes, ETabRoutes } from '@onekeyhq/shared/src/routes';
+import accountUtils from '@onekeyhq/shared/src/utils/accountUtils';
+import { useDebugComponentRemountLog } from '@onekeyhq/shared/src/utils/debug/debugUtils';
+import timerUtils from '@onekeyhq/shared/src/utils/timerUtils';
+import type { IServerNetwork } from '@onekeyhq/shared/types';
+import { EAccountSelectorSceneName } from '@onekeyhq/shared/types';
+import { EUniversalSearchType } from '@onekeyhq/shared/types/search';
+
+import { HomePageView } from '../HomePageView';
+
+import { UrlAccountAutoReplaceHistory } from './UrlAccountAutoReplaceHistory';
+import { getPrevUrlAccount, urlAccountNavigation } from './urlAccountUtils';
+
+const sceneName = EAccountSelectorSceneName.homeUrlAccount;
+
+function useUrlAccountOverviewContextStoreInitData() {
+  const data = useMemo(
+    () => ({
+      storeName: EJotaiContextStoreNames.urlAccountOverview,
+    }),
+    [],
+  );
+  return data;
+}
+
+function UrlAccountPage() {
+  return (
+    <>
+      <HomePageView key={sceneName} sceneName={sceneName} />
+      <UrlAccountAutoReplaceHistory num={0} />
+    </>
+  );
+}
+
+function UrlAccountAutoCreate({ redirectMode }: { redirectMode?: boolean }) {
+  const intl = useIntl();
+  const route = useAppRoute();
+  const navigation = useAppNavigation();
+  const routeParams = route.params as
+    | { address: string; networkId?: string }
+    | undefined;
+  const runAccountSelectorAction = useAccountSelectorLazyAction();
+  const [urlAccountStatus, setUrlAccountStatus] = useState<
+    'ok' | 'invalid' | undefined
+  >();
+  const routeParamsRef = useRef(routeParams);
+  routeParamsRef.current = routeParams;
+  const routePathRef = useRef(route.path);
+  routePathRef.current = route.path;
+  const { selectedAccount } = useSelectedAccount({ num: 0 });
+  const isCurrentSelectedAccountNotUrlAccount = useMemo(() => {
+    if (
+      selectedAccount.indexedAccountId &&
+      !selectedAccount?.othersWalletAccountId
+    ) {
+      return true;
+    }
+    if (
+      selectedAccount?.othersWalletAccountId &&
+      !accountUtils.isUrlAccountFn({
+        accountId: selectedAccount?.othersWalletAccountId,
+      })
+    ) {
+      return true;
+    }
+    return false;
+  }, [
+    selectedAccount.indexedAccountId,
+    selectedAccount?.othersWalletAccountId,
+  ]);
+
+  const handleBack = useCallback(() => {
+    if (platformEnv.isWebDappMode) {
+      rootNavigationRef.current?.navigate(
+        ETabRoutes.Market,
+        {
+          screen: ETabMarketRoutes.TabMarket,
+        },
+        {
+          pop: true,
+        },
+      );
+    } else {
+      urlAccountNavigation.goBack(navigation);
+    }
+  }, [navigation]);
+
+  const renderHeaderLeft = useCallback(
+    () => <NavBackButton onPress={handleBack} />,
+    [handleBack],
+  );
+
+  useEffect(() => {
+    if (
+      !platformEnv.isDev &&
+      platformEnv.isDesktop &&
+      routePathRef.current === '/index.html' // production Desktop use `file:///index.html` not `file:///` as init route
+    ) {
+      const newRouteParams = cloneDeep(routeParamsRef.current);
+      // 'file:///?networkId=index.html'
+      if (newRouteParams && newRouteParams?.networkId === 'index.html') {
+        delete newRouteParams.networkId;
+      }
+      urlAccountNavigation.replaceHomePage(navigation, newRouteParams);
+      return;
+    }
+
+    setTimeout(async () => {
+      let networkId = routeParamsRef.current?.networkId;
+      let networkCode = routeParamsRef.current?.networkId;
+      let routeAddress = routeParamsRef.current?.address;
+
+      const fixNetworkParams = (network: IServerNetwork | undefined) => {
+        if (network) {
+          networkId = network.id;
+          networkCode = network.code;
+        }
+      };
+
+      // oxlint-disable-next-line @cspell/spellchecker
+      // not full url like: /0x63ac73816EeB38514DaE6c46008baf55f1c59C9e
+      if (!routeAddress && networkId) {
+        routeAddress = networkId;
+        networkId = undefined;
+        networkCode = undefined;
+        const result =
+          await backgroundApiProxy.serviceUniversalSearch.universalSearch({
+            input: routeAddress,
+            searchTypes: [EUniversalSearchType.Address],
+            includeAllNetworks: true,
+            // The address of an account link, not typed text.
+            allowHex64Address: true,
+          });
+        const firstAddressItemPayload =
+          result?.[EUniversalSearchType.Address]?.items?.[0]?.payload;
+        if (firstAddressItemPayload) {
+          const { network } = firstAddressItemPayload;
+          fixNetworkParams(network);
+        }
+      }
+
+      let hasError = false;
+      const isEvmAlias = networkId === IMPL_EVM;
+      const evmLookupNetworkId = getNetworkIdsMap().eth;
+      // routeParams?.networkId may be networkCode or the `evm` alias from All Networks search
+      let network = await backgroundApiProxy.serviceNetwork.getNetworkSafe({
+        code: networkCode,
+      });
+      if (network) {
+        fixNetworkParams(network);
+      } else {
+        network = await backgroundApiProxy.serviceNetwork.getNetworkSafe({
+          networkId: isEvmAlias ? evmLookupNetworkId : networkId,
+        });
+        if (network && !isEvmAlias) {
+          fixNetworkParams(network);
+        }
+      }
+      if (!network || !routeAddress) {
+        hasError = true;
+      }
+      const prevAccount = getPrevUrlAccount();
+      const urlAccountInDb =
+        await backgroundApiProxy.serviceAccount.getUrlDBAccountSafe();
+
+      if (
+        !hasError &&
+        networkId &&
+        routeAddress &&
+        (!urlAccountInDb ||
+          routeAddress?.toLowerCase() !== prevAccount?.address?.toLowerCase() ||
+          networkId !== prevAccount?.networkId ||
+          isCurrentSelectedAccountNotUrlAccount)
+      ) {
+        try {
+          const r = await backgroundApiProxy.serviceAccount.addWatchingAccount({
+            input: routeAddress,
+            networkId,
+            deriveType: undefined,
+            isUrlAccount: true,
+          });
+
+          const updateSelectedAccount = async () => {
+            console.log(
+              'URLAccountMount: updateSelectedAccountForSingletonAccount',
+            );
+            return runAccountSelectorAction(
+              'updateSelectedAccountForSingletonAccount',
+              {
+                num: 0,
+                networkId,
+                walletId: WALLET_TYPE_WATCHING,
+                othersWalletAccountId: r?.accounts?.[0]?.id,
+              },
+            );
+          };
+          await updateSelectedAccount();
+          // en: Especially on mobile devices, especially Android, when performance is insufficient, the order of UI refresh and data update may be problematic, delay the update again to ensure data update
+          setTimeout(() => {
+            void updateSelectedAccount();
+          }, 600);
+        } catch (error) {
+          console.error('UrlAccountAutoCreate error: ', error);
+          errorToastUtils.toastIfErrorDisable(error);
+          hasError = true;
+        }
+      }
+
+      if (hasError) {
+        setUrlAccountStatus('invalid');
+      } else {
+        setUrlAccountStatus('ok');
+        if (redirectMode) {
+          // replace Landing to Home first to make sure history back & forward works
+          urlAccountNavigation.replaceHomePage(navigation);
+          if (routeAddress) {
+            await timerUtils.wait(1);
+            await urlAccountNavigation.pushUrlAccountPage(navigation, {
+              address: routeAddress,
+              networkId: networkCode,
+            });
+          }
+        }
+      }
+    }, 0);
+  }, [
+    intl,
+    navigation,
+    redirectMode,
+    isCurrentSelectedAccountNotUrlAccount,
+    runAccountSelectorAction,
+  ]);
+
+  if (urlAccountStatus === 'invalid') {
+    return (
+      <Page>
+        <Page.Header headerShown title="" headerLeft={renderHeaderLeft} />
+        <Stack flex={1} ai="center" jc="center">
+          <SizableText size="$headingXl">
+            {intl.formatMessage({ id: ETranslations.global_404_message })}
+          </SizableText>
+        </Stack>
+      </Page>
+    );
+  }
+
+  // render directly if not redirectMode
+  if (urlAccountStatus === 'ok' && !redirectMode) {
+    return <UrlAccountPage />;
+  }
+
+  return (
+    <Stack flex={1} alignContent="center" justifyContent="center">
+      <Spinner size="small" />
+    </Stack>
+  );
+}
+
+export function UrlAccountPageContainer() {
+  useDebugComponentRemountLog({
+    name: 'URLAccountMount:  UrlAccountPageContainer',
+  });
+  useEffect(() => {
+    defaultLogger.app.router.pageMounted('UrlAccountPageContainer');
+  }, []);
+  const data = useUrlAccountOverviewContextStoreInitData();
+  const store = useJotaiContextRootStore(data);
+  return (
+    <ProviderJotaiContextAccountOverview store={store}>
+      <AccountSelectorProviderMirror
+        config={{
+          sceneName,
+          sceneUrl: '',
+        }}
+        enabledNum={[0]}
+      >
+        <UrlAccountAutoCreate />
+      </AccountSelectorProviderMirror>
+    </ProviderJotaiContextAccountOverview>
+  );
+}
+
+export function UrlAccountLanding() {
+  useDebugComponentRemountLog({
+    name: 'URLAccountMount:  UrlAccountLanding',
+  });
+  const data = useUrlAccountOverviewContextStoreInitData();
+  const store = useJotaiContextRootStore(data);
+  return (
+    <ProviderJotaiContextAccountOverview store={store}>
+      <AccountSelectorProviderMirror
+        config={{
+          sceneName,
+          sceneUrl: '',
+        }}
+        enabledNum={[0]}
+      >
+        <UrlAccountAutoCreate redirectMode />
+      </AccountSelectorProviderMirror>
+    </ProviderJotaiContextAccountOverview>
+  );
+}

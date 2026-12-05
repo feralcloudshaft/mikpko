@@ -1,0 +1,34 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+import { useState } from 'react';
+
+import { PasswordKeyboard } from '@onekeyhq/kit/src/views/LiteCard/components/PasswordKeyboard';
+
+import { Layout } from './utils/Layout';
+
+const Demo = () => {
+  const [value, setValue] = useState('');
+  return (
+    <PasswordKeyboard
+      value={value}
+      onChange={(v) => {
+        setValue(v);
+        console.log(v);
+      }}
+    />
+  );
+};
+
+const PasswordKeyboardGallery = () => (
+  <Layout
+    getFilePath={() => __CURRENT_FILE_PATH__}
+    componentName="PasswordKeyboard"
+    elements={[
+      {
+        title: 'Uncontrolled',
+        element: Demo,
+      },
+    ]}
+  />
+);
+
+export default PasswordKeyboardGallery;

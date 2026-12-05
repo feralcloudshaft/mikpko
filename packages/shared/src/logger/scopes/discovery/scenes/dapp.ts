@@ -1,0 +1,141 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+import { IInjectedProviderNames } from '@onekeyfe/cross-inpage-provider-types';
+
+import uriUtils from '@onekeyhq/shared/src/utils/uriUtils';
+import type { EHostSecurityLevel } from '@onekeyhq/shared/types/discovery';
+
+import { BaseScene } from '../../../base/baseScene';
+import { LogToLocal, LogToServer } from '../../../base/decorators';
+
+import type { IJsBridgeMessagePayload } from '@onekeyfe/cross-inpage-provider-types';
+
+const WEBLN_PAYMENT_METHODS = new Set(['sendPayment', 'makeInvoice']);
+const WEBLN_PAYMENT_SCREENS = new Set(['WeblnSendPayment', 'MakeInvoice']);
+
+const getDappRpcMethod = (request?: IJsBridgeMessagePayload) => {
+  const method = (request?.data as { method?: unknown } | undefined)?.method;
+  return typeof method === 'string' ? method : undefined;
+};
+
+const isWeblnPaymentRequest = (request?: IJsBridgeMessagePayload) =>
+  request?.scope === IInjectedProviderNames.webln &&
+  WEBLN_PAYMENT_METHODS.has(getDappRpcMethod(request) ?? '');
+
+export enum EEnterMethod {
+  banner = 'banner',
+  trending = 'trending',
+  dashboard = 'dashboard',
+  search = 'search',
+  addressBar = 'addressBar',
+  history = 'history',
+  bookmark = 'bookmark',
+  bookmarkInSearch = 'bookmarkInSearch',
+  historyInSearch = 'historyInSearch',
+  externalNavigation = 'externalNavigation',
+}
+
+export class DappScene extends BaseScene {
+  @LogToServer()
+  @LogToLocal()
+  public enterDapp(params: {
+    dappDomain: string;
+    dappName: string;
+    dappCatalog?: string;
+    enterMethod: EEnterMethod;
+  }) {
+    return {
+      ...params,
+      dappDomain: uriUtils.sanitizeUrlForTelemetry(params.dappDomain),
+      dappName: uriUtils.sanitizeTextForTelemetry(
+        params.dappName,
+        params.dappDomain,
+      ),
+    };
+  }
+
+  @LogToServer()
+  @LogToLocal()
+  public dappUse(params: {
+    dappName: string;
+    dappDomain: string;
+    action: 'ConnectWallet' | 'SendTxn';
+    network?: string;
+    failReason?: string;
+  }) {
+    return {
+      ...params,
+      dappDomain: uriUtils.sanitizeUrlForTelemetry(params.dappDomain),
+      dappName: uriUtils.sanitizeTextForTelemetry(
+        params.dappName,
+        params.dappDomain,
+      ),
+    };
+  }
+
+  @LogToLocal({ level: 'info' })
+  public dappOpenModal(params: {
+    request: IJsBridgeMessagePayload;
+    screens: any[];
+    params?: any;
+  }) {
+    const isWebln =
+      isWeblnPaymentRequest(params.request) ||
+      params.screens.some(
+        (s) => typeof s === 'string' && WEBLN_PAYMENT_SCREENS.has(s),
+      );
+    return isWebln
+      ? {
+          scope: params.request?.scope,
+          method: getDappRpcMethod(params.request),
+          screens: params.screens,
+        }
+      : params;
+  }
+
+  @LogToLocal({ level: 'info' })
+  public dappRequest(params: { request: IJsBridgeMessagePayload }) {
+    return isWeblnPaymentRequest(params.request)
+      ? {
+          scope: params.request.scope,
+          method: getDappRpcMethod(params.request),
+        }
+      : params;
+  }
+
+  @LogToLocal({ level: 'info' })
+  public dappRequestNotSupport(params: { request: IJsBridgeMessagePayload }) {
+    return params;
+  }
+
+  @LogToServer()
+  @LogToLocal()
+  public disconnect(params: {
+    dappDomain: string;
+    disconnectType: 'Injected' | 'WalletConnect';
+    disconnectFrom:
+      | 'Browser'
+      | 'SettingModal'
+      | 'ExtPanel'
+      | 'ExtFloatingTrigger';
+  }) {
+    return {
+      ...params,
+      dappDomain: uriUtils.sanitizeUrlForTelemetry(params.dappDomain),
+    };
+  }
+
+  @LogToServer()
+  @LogToLocal()
+  public enableFloatingIcon(params: { enable: boolean }) {
+    return params;
+  }
+
+  @LogToLocal()
+  public dappRiskDetect(params: {
+    riskLevel: EHostSecurityLevel;
+    showContinueOperateCheckBox: boolean;
+    currentContinueOperate: boolean;
+  }) {
+    return params;
+  }
+}

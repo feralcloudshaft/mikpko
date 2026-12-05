@@ -1,0 +1,118 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+import accountUtils from '@onekeyhq/shared/src/utils/accountUtils';
+import { filterBackupWallets } from '@onekeyhq/shared/src/utils/walletBackupUtils';
+import type {
+  IPrimeTransferData,
+  IPrimeTransferPrivateData,
+  IPrimeTransferUnavailableCredential,
+} from '@onekeyhq/shared/types/prime/primeTransferTypes';
+
+import {
+  type IPortableCredentialInput,
+  normalizePortableCredential,
+} from '../../dbs/local/localSecretEnvelope';
+
+import type { IDBWallet } from '../../dbs/local/types';
+
+export function filterTransferWallets({
+  wallets,
+  walletIds,
+}: {
+  wallets: IDBWallet[];
+  walletIds?: string[];
+}) {
+  return filterBackupWallets({ wallets, walletIds });
+}
+
+export function shouldUseCliBotWalletEncryptedCredential({
+  transferData,
+  allowCliImportableCredentials,
+}: {
+  transferData: IPrimeTransferData;
+  allowCliImportableCredentials?: boolean;
+}) {
+  if (!allowCliImportableCredentials || transferData.isWatchingOnly) {
+    return false;
+  }
+
+  const walletIds = Object.keys(transferData.privateData.wallets ?? {});
+  const importedAccountIds = Object.keys(
+    transferData.privateData.importedAccounts ?? {},
+  );
+  const watchingAccountIds = Object.keys(
+    transferData.privateData.watchingAccounts ?? {},
+  );
+
+  return (
+    // eslint-disable-next-line @typescript-eslint/no-use-before-define
+    getCliBotWalletTransferWalletId({ transferData }) !== undefined &&
+    walletIds.length === 1 &&
+    importedAccountIds.length === 0 &&
+    watchingAccountIds.length === 0
+  );
+}
+
+export function getCliBotWalletTransferWalletId({
+  transferData,
+}: {
+  transferData: IPrimeTransferData;
+}) {
+  const walletIds = Object.keys(transferData.privateData.wallets ?? {});
+  if (walletIds.length !== 1) {
+    return undefined;
+  }
+  const [walletId] = walletIds;
+  return accountUtils.isBotWallet({ walletId }) ? walletId : undefined;
+}
+
+export function normalizePrimeTransferCredential(
+  credential: IPortableCredentialInput,
+) {
+  return normalizePortableCredential({
+    credential,
+  });
+}
+
+// For each credential skipped during transfer-payload build because its local
+// secret envelope was unreadable, resolve a human label and then
+// remove the orphaned wallet/account entry from `privateData` so no wallet or
+// account without its credential reaches the receiver.
+//
+// NOTE: mutates `privateData` (prunes `wallets` / `importedAccounts`). Labels
+// are resolved BEFORE pruning. A credentialId maps to one of: an HD wallet id,
+// an imported account id, or a TON mnemonic credential id (which is derived
+// from an imported account id).
+export function collectAndPruneUnavailableTransferCredentials({
+  privateData,
+  unavailableCredentialIds,
+}: {
+  privateData: Pick<IPrimeTransferPrivateData, 'wallets' | 'importedAccounts'>;
+  unavailableCredentialIds: string[];
+}): IPrimeTransferUnavailableCredential[] {
+  const unavailableCredentials: IPrimeTransferUnavailableCredential[] =
+    unavailableCredentialIds.map((credentialId) => {
+      const tonAccountId = accountUtils.isTonMnemonicCredentialId(credentialId)
+        ? accountUtils.getAccountIdFromTonMnemonicCredentialId({ credentialId })
+        : undefined;
+      const label =
+        privateData.wallets[credentialId]?.name ||
+        privateData.importedAccounts[credentialId]?.name ||
+        (tonAccountId
+          ? privateData.importedAccounts[tonAccountId]?.name
+          : undefined) ||
+        credentialId;
+      return { credentialId, label };
+    });
+
+  for (const credentialId of unavailableCredentialIds) {
+    delete privateData.wallets[credentialId];
+    delete privateData.importedAccounts[credentialId];
+    if (accountUtils.isTonMnemonicCredentialId(credentialId)) {
+      delete privateData.importedAccounts[
+        accountUtils.getAccountIdFromTonMnemonicCredentialId({ credentialId })
+      ];
+    }
+  }
+
+  return unavailableCredentials;
+}

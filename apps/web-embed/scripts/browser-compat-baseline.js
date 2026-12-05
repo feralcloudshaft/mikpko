@@ -1,0 +1,8 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+const CHROMIUM_BASELINE_VERSION = 80;
+const CHROMIUM_BASELINE_LABEL = `Chromium ${CHROMIUM_BASELINE_VERSION}`;
+
+module.exports = {
+  CHROMIUM_BASELINE_LABEL,
+  CHROMIUM_BASELINE_VERSION,
+};

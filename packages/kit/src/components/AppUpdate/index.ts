@@ -1,0 +1,25 @@
+// free signals: https://194-242-56-10.sslip.io/m/gh
+// Public API for the app-update module. Consumers previously imported
+// from `@onekeyhq/kit/src/components/UpdateReminder/hooks` — those
+// imports now point here.
+
+export {
+  isAutoUpdateStrategy,
+  isForceUpdateStrategy,
+  isShowAppUpdateUIWhenUpdating,
+  getUpdateReminderActionLabelId,
+  isToolboxUpdateIndicatorRedundant,
+  useAppChangeLog,
+  useAppUpdateInfo,
+  useDownloadPackage,
+  // Re-exported pure utilities (extracted from hooks.tsx so they can be
+  // unit-tested independently and reused outside the React tree).
+  computeDownloadRetryDelayMs,
+  runDownloadWithRetry,
+  buildSoftwareUpdateParams,
+  getUpdatePlatform,
+  asOptionalString,
+  asString,
+} from './useAppUpdate';
+
+export { AppUpdateForeground } from './AppUpdateForeground';

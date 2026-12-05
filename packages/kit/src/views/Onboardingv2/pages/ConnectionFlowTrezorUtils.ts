@@ -1,0 +1,40 @@
+// 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+import { EHardwareTransportType } from '@onekeyhq/shared/types';
+
+export {
+  TREZOR_SCAN_MAX_TRY_COUNT,
+  TREZOR_SCAN_POLL_INTERVAL_MS,
+  shouldShowTrezorScanTimeout,
+} from '../../../components/Hardware/trezorScanUtils';
+
+export function getTrezorSearchTransportType(
+  forceTransportType: EHardwareTransportType | undefined,
+): 'usb' | 'ble' | undefined {
+  if (
+    forceTransportType === EHardwareTransportType.BLE ||
+    forceTransportType === EHardwareTransportType.DesktopWebBle
+  ) {
+    return 'ble';
+  }
+
+  if (
+    forceTransportType === EHardwareTransportType.WEBUSB ||
+    forceTransportType === EHardwareTransportType.Bridge
+  ) {
+    return undefined;
+  }
+
+  return undefined;
+}
+
+export function shouldRequestTrezorWebUsbPermissionBeforeListing({
+  isDesktop,
+  isExtension,
+  isWeb,
+}: {
+  isDesktop: boolean;
+  isExtension: boolean;
+  isWeb: boolean;
+}) {
+  return isExtension || (isWeb && !isDesktop);
+}

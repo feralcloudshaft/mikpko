@@ -1,0 +1,50 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+import {
+  EXT_JOTAI_RUNTIME_PORT_PREFIX,
+  removeJotaiContextStoreRuntimeRegistrations,
+} from '@onekeyhq/kit-bg/src/states/jotai/atoms/jotaiContextStoreMap';
+import { EXT_UI_TO_BG_PORT_NAME } from '@onekeyhq/shared/types';
+
+import { closeWindow } from '../closePasskeyWIndow';
+
+const setupExtUIEventBase = (
+  onDisconnect: (port: chrome.runtime.Port) => void,
+) => {
+  chrome.runtime.onConnect.addListener((port) => {
+    if (port.name === EXT_UI_TO_BG_PORT_NAME) {
+      port.onDisconnect.addListener(onDisconnect);
+    }
+  });
+};
+
+export const setupExtUIEvent = () => {
+  setupExtUIEventBase((_port: chrome.runtime.Port) => {
+    const backgroundApiProxy =
+      // eslint-disable-next-line @typescript-eslint/no-unsafe-member-access
+      require('@onekeyhq/kit/src/background/instance/backgroundApiProxy')
+        .default as typeof import('@onekeyhq/kit/src/background/instance/backgroundApiProxy').default;
+    void backgroundApiProxy.servicePassword.resetPasswordStatus();
+    void backgroundApiProxy.serviceAccount.resetIndexedAccountAddressCreationState();
+  });
+
+  // Immediately evict Jotai context store registrations when an extension UI
+  // surface (popup, side panel, expand tab) closes instead of waiting for the
+  // 150s registration lease to expire.
+  chrome.runtime.onConnect.addListener((port) => {
+    if (!port.name.startsWith(EXT_JOTAI_RUNTIME_PORT_PREFIX)) {
+      return;
+    }
+    const runtimeId = port.name.slice(EXT_JOTAI_RUNTIME_PORT_PREFIX.length);
+    if (!runtimeId) {
+      return;
+    }
+    port.onDisconnect.addListener(() => {
+      void removeJotaiContextStoreRuntimeRegistrations(runtimeId);
+    });
+  });
+};
+
+export const setupExtUIEventOnPassKeyPage = () =>
+  setupExtUIEventBase((_port: chrome.runtime.Port) => {
+    closeWindow();
+  });

@@ -1,0 +1,29 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+import { getDefaultHeaderHeight } from '@react-navigation/elements';
+import { Platform } from 'react-native';
+
+import { useSafeAreaInsets, useTabSceneWindow } from '@onekeyhq/components';
+
+/**
+ * What react-navigation's native stack reports for a pushed screen before its
+ * bar is measured — the same inputs NativeStackView uses.
+ *
+ * Pass it to useSettledHeaderHeight so the estimate can be recognized for what
+ * it is. Without it that hook can only guess from whether a height has moved,
+ * and a late native measurement is indistinguishable from an estimate that
+ * never changed.
+ *
+ * Kept out of useSettledHeaderHeight itself: this pulls in react-navigation
+ * and react-native, and that hook runs under jsdom tests.
+ */
+export function useNativeStackHeaderHeightEstimate(): number {
+  const { width, height } = useTabSceneWindow();
+  const { top } = useSafeAreaInsets();
+  const isIPhoneLandscape =
+    Platform.OS === 'ios' && !Platform.isPad && width > height;
+  return getDefaultHeaderHeight(
+    { width, height },
+    false,
+    isIPhoneLandscape ? 0 : top,
+  );
+}

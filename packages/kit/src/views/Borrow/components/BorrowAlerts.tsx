@@ -1,0 +1,208 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+import { memo, useCallback } from 'react';
+
+import { useIntl } from 'react-intl';
+
+import type { INoticeProps } from '@onekeyhq/components';
+import { Notice, NoticeGroup } from '@onekeyhq/components';
+import backgroundApiProxy from '@onekeyhq/kit/src/background/instance/backgroundApiProxy';
+import {
+  EarnText,
+  resolveEarnAlertType,
+} from '@onekeyhq/kit/src/components/EarnAlertContent';
+import { blockIfWalletLocalSecretEnvelopeUnavailable } from '@onekeyhq/kit/src/components/LocalSecretEnvelopeRecovery/walletLocalSecretEnvelopeGuard';
+import useAppNavigation from '@onekeyhq/kit/src/hooks/useAppNavigation';
+import { ETranslations } from '@onekeyhq/shared/src/locale';
+import { EModalReceiveRoutes, EModalRoutes } from '@onekeyhq/shared/src/routes';
+import { EModalSwapRoutes } from '@onekeyhq/shared/src/routes/swap';
+import type {
+  IBorrowAlert,
+  IBorrowAlertButton,
+} from '@onekeyhq/shared/types/staking';
+import { swapDefaultSetTokens } from '@onekeyhq/shared/types/swap/SwapProvider.constants';
+import { ESwapTabSwitchType } from '@onekeyhq/shared/types/swap/types';
+
+type IAlertActionButton = {
+  label: string;
+  onPress: () => void;
+  disabled?: boolean;
+};
+
+type IBorrowAlertsProps = {
+  alerts?: IBorrowAlert[];
+  accountId?: string;
+  walletId?: string;
+  indexedAccountId?: string;
+  marketNetworkId?: string;
+};
+
+export const BorrowAlerts = memo(
+  ({
+    alerts,
+    accountId,
+    walletId,
+    indexedAccountId,
+    marketNetworkId,
+  }: IBorrowAlertsProps) => {
+    const intl = useIntl();
+    const navigation = useAppNavigation();
+    const swapFromToken = swapDefaultSetTokens['evm--1']?.fromToken;
+    const swapToToken = swapDefaultSetTokens['sol--101']?.fromToken;
+
+    const handleReceivePress = useCallback(async () => {
+      if (!marketNetworkId || !accountId || !walletId) {
+        console.warn('Borrow alert receive action missing account context.');
+        return;
+      }
+
+      if (
+        await blockIfWalletLocalSecretEnvelopeUnavailable({
+          walletId,
+          accountId,
+        })
+      ) {
+        return;
+      }
+
+      try {
+        const networkAccount =
+          await backgroundApiProxy.serviceAccount.createAddressIfNotExists(
+            {
+              walletId,
+              networkId: marketNetworkId,
+              accountId,
+              indexedAccountId,
+            },
+            {
+              allowWatchAccount: true,
+            },
+          );
+
+        if (!networkAccount) {
+          console.warn('Borrow alert receive action missing network account.');
+          return;
+        }
+
+        navigation.pushModal(EModalRoutes.ReceiveModal, {
+          screen: EModalReceiveRoutes.ReceiveToken,
+          params: {
+            networkId: marketNetworkId,
+            accountId: networkAccount.id,
+            walletId,
+            indexedAccountId,
+            source: 'borrow',
+          },
+        });
+      } catch (error) {
+        console.error('Borrow alert receive action failed:', error);
+      }
+    }, [accountId, indexedAccountId, marketNetworkId, navigation, walletId]);
+
+    const handleSwapPress = useCallback(() => {
+      if (!swapFromToken || !swapToToken) {
+        return;
+      }
+
+      navigation.pushModal(EModalRoutes.SwapModal, {
+        screen: EModalSwapRoutes.SwapMainLand,
+        params: {
+          importFromToken: swapFromToken,
+          importToToken: swapToToken,
+          swapTabSwitchType: ESwapTabSwitchType.SWAP,
+        },
+      });
+    }, [navigation, swapFromToken, swapToToken]);
+
+    const resolveAlertButton = useCallback(
+      (button?: IBorrowAlertButton): IAlertActionButton | null => {
+        if (!button?.text?.text) {
+          return null;
+        }
+
+        switch (button.type) {
+          case 'receive':
+            return {
+              label: button.text.text,
+              onPress: () => {
+                void handleReceivePress();
+              },
+              disabled: button.disabled,
+            };
+          case 'bridge':
+            return {
+              label: intl.formatMessage({ id: ETranslations.global_swap }),
+              onPress: () => {
+                handleSwapPress();
+              },
+              disabled: button.disabled,
+            };
+          default:
+            console.warn(
+              `Unsupported borrow alert button type: ${button.type}`,
+            );
+            return null;
+        }
+      },
+      [handleReceivePress, handleSwapPress, intl],
+    );
+
+    const resolveAlertAction = useCallback(
+      (buttons?: IBorrowAlertButton[]): INoticeProps['action'] => {
+        if (!buttons?.length) return undefined;
+
+        const mappedButtons = buttons
+          .map((button) => resolveAlertButton(button))
+          .filter((button): button is IAlertActionButton => button !== null);
+
+        const primaryButton = mappedButtons[0];
+        if (!primaryButton?.label) {
+          return undefined;
+        }
+
+        const action = {
+          primary: primaryButton.label,
+          onPrimaryPress: primaryButton.onPress,
+          isPrimaryDisabled: primaryButton.disabled,
+        };
+
+        const secondaryButton = mappedButtons[1];
+        if (!secondaryButton?.label) {
+          return action;
+        }
+
+        return {
+          ...action,
+          secondary: secondaryButton.label,
+          onSecondaryPress: secondaryButton.onPress,
+          isSecondaryDisabled: secondaryButton.disabled,
+          secondaryVariant: 'secondary',
+        };
+      },
+      [resolveAlertButton],
+    );
+
+    return (
+      <NoticeGroup>
+        {alerts?.map((alert, index) => (
+          <Notice
+            key={`${alert.title?.text ?? 'alert'}-${index}`}
+            type={resolveEarnAlertType(alert.badge, 'default')}
+            renderTitle={(props) => <EarnText {...props} text={alert.title} />}
+            descriptionComponent={
+              alert.description ? (
+                <EarnText
+                  text={alert.description}
+                  size="$bodyMd"
+                  color="$textSubdued"
+                />
+              ) : null
+            }
+            action={resolveAlertAction(alert.buttons)}
+          />
+        ))}
+      </NoticeGroup>
+    );
+  },
+);
+
+BorrowAlerts.displayName = 'BorrowAlerts';

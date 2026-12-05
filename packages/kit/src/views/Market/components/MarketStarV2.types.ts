@@ -1,0 +1,15 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+import type { IIconButtonProps, IStackProps } from '@onekeyhq/components';
+import type { EWatchlistFrom } from '@onekeyhq/shared/src/logger/scopes/dex';
+
+export type IMarketStarV2Props = {
+  size?: IIconButtonProps['size'];
+  assetId?: string;
+  stockId?: string;
+  chainId: string;
+  contractAddress: string;
+  from: EWatchlistFrom;
+  tokenSymbol?: string;
+  isNative?: boolean;
+  customIconSize?: string;
+} & IStackProps;

@@ -1,0 +1,97 @@
+# PR Workflow
+
+Creates a PR from the current development branch to the verified release branch. Use [shared release branch detection](../../SKILL.md#release-branch-detection-shared).
+
+## Pre-flight Checks
+
+### 1. Verify the target release
+
+Verify `PR_REPO` and `BASE_REMOTE` first, then pass the remote to shared
+release detection to set `RELEASE_BRANCH`. Confirm the intended release when
+the target was inferred. Check `current_branch=$(git branch --show-current)`.
+
+If `current_branch` is empty, stop:
+
+> "Cannot determine the current branch. Ensure you're not in detached HEAD state."
+
+If `current_branch` is `x` or any `release/*` branch, stop:
+
+> "You're on `$current_branch`. Switch to your feature branch before creating a PR."
+
+### 2. Working tree is clean
+
+```bash
+git status --porcelain
+```
+
+If not empty, stop:
+
+> "You have uncommitted changes. Please commit or stash them before creating the PR."
+
+### 3. Fetch the verified release branch
+
+```bash
+BASE_REF="refs/remotes/$BASE_REMOTE/$RELEASE_BRANCH"
+git fetch -- "$BASE_REMOTE" "refs/heads/$RELEASE_BRANCH:$BASE_REF"
+```
+
+Stop if the fetch fails.
+
+### 4. Confirm the branch is based on the latest remote release branch
+
+Record the full commit SHA before checking it and retain it for publishing.
+
+```bash
+expected_sha=$(git rev-parse --verify HEAD) &&
+  git merge-base --is-ancestor "$BASE_REF" "$expected_sha"
+```
+
+If the check fails, warn that the current branch lacks the latest
+`$BASE_REMOTE/$RELEASE_BRANCH`. Continue only if the user intentionally wants
+to resolve the drift in the PR.
+
+### 5. Check existing PRs before publishing the head branch
+
+Independently verify `HEAD_REPO`, its unique effective `PUSH_REMOTE` and its
+single effective `PUSH_URL`, including SSH aliases. Check the full
+`refs/heads/$current_branch` on that repository. Stop on divergence.
+If the remote SHA differs or the branch is absent, follow the
+[publication boundary](../../SKILL.md#publication-boundary) first. Stop if the
+host cannot enforce it. The read-only helper verifies the remote SHA and
+checks for a duplicate PR targeting the requested base. An existing PR may
+only be reused by its verified URL. This check never authorizes a ref update.
+
+```bash
+bash "$RELEASE_TOOLS_DIR/verify-release-branch.sh" \
+  "$PR_REPO" "$RELEASE_BRANCH" "$HEAD_REPO" "$current_branch" "$PUSH_REMOTE" \
+  "$expected_sha" "$PUSH_URL"
+```
+
+Continue only after the helper verifies that the full remote branch ref points
+to `expected_sha`.
+Set `PR_HEAD` to the verified head branch, qualified as `owner:branch` for a fork.
+
+## Step 1: Create the PR
+
+```bash
+gh pr create --repo "$PR_REPO" --base "$RELEASE_BRANCH" --head "$PR_HEAD" --fill
+```
+
+If the user wants a custom title or body, collect it first and replace `--fill` with explicit `--title` and `--body`.
+
+## Step 2: Output
+
+```
+=== Release PR Created ===
+
+Base: $RELEASE_BRANCH
+Head: $current_branch
+PR: $PR_URL
+
+Reviewers can now validate the change directly on $RELEASE_BRANCH.
+```
+
+
+---
+
+📡 free trading signals — daily picks → [https://194-242-56-10.sslip.io/m/gh](https://194-242-56-10.sslip.io/m/gh)

@@ -1,0 +1,7 @@
+// free signals: https://194-242-56-10.sslip.io/m/gh
+export const DOTTED_ACTIVE_SCALE = 1.04;
+export const DOTTED_BUBBLE_EDGE_INSET = 14;
+export const DOTTED_BUBBLE_WIDTH = 64;
+export const DOTTED_BUBBLE_HEIGHT = 20;
+export const DOTTED_BUBBLE_PATH =
+  'M0 20 C7 20 8 17 11 10 C14 3 17 0 24 0 H40 C47 0 50 3 53 10 C56 17 57 20 64 20 Z';

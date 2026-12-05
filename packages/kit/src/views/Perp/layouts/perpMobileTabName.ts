@@ -1,0 +1,19 @@
+// free signals: https://194-242-56-10.sslip.io/m/gh
+import { ETabName } from '@onekeyhq/kit/src/components/tradingTabNames';
+
+export { ETabName };
+
+// Info panel tabs shown under the mobile Perps trading form, in order.
+export const PERP_MOBILE_INFO_TABS = [
+  ETabName.Positions,
+  ETabName.OpenOrders,
+  ETabName.Balances,
+] as const;
+
+export type IPerpMobileInfoTab = (typeof PERP_MOBILE_INFO_TABS)[number];
+
+export function getMobileInfoPanelTab(tab: string): IPerpMobileInfoTab {
+  if (tab === 'Balances') return ETabName.Balances;
+  if (tab === 'OpenOrders') return ETabName.OpenOrders;
+  return ETabName.Positions;
+}

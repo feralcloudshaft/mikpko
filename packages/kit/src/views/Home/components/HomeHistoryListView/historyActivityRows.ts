@@ -1,0 +1,718 @@
+import BigNumber from 'bignumber.js';
+
+import { getNativeListTokenFallback } from '@onekeyhq/kit/src/components/Token/nativeListTokenFallback';
+import type { INativeListTokenFallbackTheme } from '@onekeyhq/kit/src/components/Token/nativeListTokenFallback';
+import { TOKEN_ROW_CONTAINER_STYLE } from '@onekeyhq/kit/src/components/TokenListView/tokenListRowLayout';
+import {
+  MAX_DISPLAYED_TRANSFERS,
+  formatIndexedHistoryTitle,
+  formatTransferOverflowLabel,
+  getHistoryApprovalDisplay,
+} from '@onekeyhq/kit/src/components/TxAction/consts';
+import { getTxActionTokenApproveInfo } from '@onekeyhq/kit/src/components/TxAction/TxActionTokenApprove';
+import {
+  buildPrivateSendDisplaySends,
+  buildTransferChangeInfo,
+  getTxActionTransferInfo,
+  groupTransfersByToken,
+} from '@onekeyhq/kit/src/components/TxAction/TxActionTransfer';
+import { formatHistoryNumber } from '@onekeyhq/kit/src/utils/nativeListText';
+import {
+  resolvePrivacyChainTargetDisplay,
+  toPrivacyChainLocalWalletDisplay,
+} from '@onekeyhq/kit/src/utils/privacyChainEndpointLabel';
+import type { IPrivacyChainLocalWalletSettings } from '@onekeyhq/kit/src/utils/privacyChainEndpointLabel';
+import {
+  formatMockMessage,
+  getStarknetHistoryOperationTitle,
+} from '@onekeyhq/kit/src/views/StarknetPrivacy/utils/starknetPrivacyUtils';
+import { ETranslations } from '@onekeyhq/shared/src/locale';
+import platformEnv from '@onekeyhq/shared/src/platformEnv';
+import accountUtils from '@onekeyhq/shared/src/utils/accountUtils';
+import { formatTime } from '@onekeyhq/shared/src/utils/dateUtils';
+import { getHistoryTxDisplayStatus } from '@onekeyhq/shared/src/utils/historyUtils';
+import {
+  collectPrivacyChainOwnAddresses,
+  getPrivacyChainPublicDisplayAddress,
+} from '@onekeyhq/shared/src/utils/privacyChainDisplayUtils';
+import { getDisplayedActions } from '@onekeyhq/shared/src/utils/txActionUtils';
+import {
+  TX_RISKY_LEVEL_MALICIOUS,
+  TX_RISKY_LEVEL_SCAM,
+  TX_RISKY_LEVEL_SPAM,
+} from '@onekeyhq/shared/src/walletConnect/constant';
+import { EOnChainHistoryTxType } from '@onekeyhq/shared/types/history';
+import type { IAccountHistoryTx } from '@onekeyhq/shared/types/history';
+import { EKytRiskLevel } from '@onekeyhq/shared/types/kyt';
+import {
+  EDecodedTxActionType,
+  EDecodedTxStatus,
+  EReplaceTxType,
+} from '@onekeyhq/shared/types/tx';
+import type { IDecodedTxTransferInfo } from '@onekeyhq/shared/types/tx';
+
+import type {
+  ActivityRow,
+  BadgeModel,
+  LeadingVisual,
+  ValueTextSegment,
+} from '@onekeyfe/react-native-native-list';
+import type { IntlShape } from 'react-intl';
+
+// Kept for existing Home callers; the formatter lives with NativeList text helpers.
+export { formatHistoryNumber };
+
+export type IHistoryAmount = {
+  key: string;
+  text: string;
+  textSegments?: readonly ValueTextSegment[];
+  leading?: LeadingVisual;
+  tone?: 'primary' | 'secondary' | 'positive' | 'negative';
+  secondaryText?: string;
+  secondaryTextSegments?: readonly ValueTextSegment[];
+};
+
+export type IHistoryNetworkBadge = {
+  logoURI?: string;
+  letter?: string;
+  textColor?: string;
+  backgroundColor?: string;
+};
+
+// `letter.size` is the circle the web history renderer draws: 40 for a single
+// token, 24 inside a send/receive pair and 20 for a table amount.
+function tokenVisual(
+  uri?: string,
+  isNFT?: boolean,
+  letter?: {
+    symbol?: string;
+    size: number;
+    theme?: INativeListTokenFallbackTheme;
+  },
+): LeadingVisual {
+  const fallbackIcon = {
+    name: isNFT ? 'ImageSquareWavesOutline' : 'CryptoCoinOutline',
+  };
+  return {
+    kind: 'token',
+    ...(uri ? { image: { uri, width: 40, height: 40 } } : {}),
+    shape: isNFT ? 'rounded' : 'circle',
+    ...(!isNFT && letter?.theme
+      ? getNativeListTokenFallback({
+          symbol: letter.symbol,
+          size: letter.size,
+          theme: letter.theme,
+          fallbackIcon,
+        })
+      : { fallbackIcon }),
+  };
+}
+
+function expandedAmounts({
+  sends,
+  receives,
+  intl,
+  currency,
+  hideValue,
+  tokenFallbackTheme,
+}: {
+  sends: IDecodedTxTransferInfo[];
+  receives: IDecodedTxTransferInfo[];
+  intl: IntlShape;
+  currency: string;
+  hideValue: boolean;
+  tokenFallbackTheme?: INativeListTokenFallbackTheme;
+}): IHistoryAmount[] {
+  const transfers = [...sends, ...receives];
+  const visibleCount =
+    transfers.length > MAX_DISPLAYED_TRANSFERS + 1
+      ? MAX_DISPLAYED_TRANSFERS
+      : transfers.length;
+  const result: IHistoryAmount[] = transfers
+    .slice(0, visibleCount)
+    .map((transfer, index) => {
+      const receive = index >= sends.length;
+      const fiat =
+        transfer.price === undefined || transfer.price === null
+          ? undefined
+          : new BigNumber(transfer.amount)
+              .abs()
+              .times(transfer.price)
+              .toFixed();
+      return {
+        key: `${index}:${transfer.tokenIdOnNetwork}`,
+        ...formatHistoryNumber(`${receive ? '+' : '-'}${transfer.amount}`, {
+          balance: true,
+          symbol: transfer.isNFT ? transfer.name : transfer.symbol,
+          hideValue,
+          signs: true,
+        }),
+        leading: tokenVisual(transfer.icon, transfer.isNFT, {
+          symbol: transfer.symbol,
+          size: 20,
+          theme: tokenFallbackTheme,
+        }),
+        tone: receive ? 'positive' : 'primary',
+        secondaryText: fiat
+          ? formatHistoryNumber(fiat, { currency, hideValue }).text
+          : undefined,
+        secondaryTextSegments: fiat
+          ? formatHistoryNumber(fiat, { currency, hideValue }).textSegments
+          : undefined,
+      };
+    });
+  const overflow = transfers.slice(visibleCount);
+  if (overflow.length)
+    result.push({
+      key: 'overflow',
+      text: formatTransferOverflowLabel({
+        count: overflow.length,
+        isNFT: overflow.every((transfer) => transfer.isNFT),
+        intl,
+      }),
+      tone: 'secondary',
+      leading: { kind: 'icon', name: 'DotHorOutline' },
+    });
+  return result;
+}
+
+// Stacked rows send their second line (fiat, the sent side, the approved
+// amount) as a secondary-tone entry, which only Web draws at 14/20. The iOS and
+// Android renderers draw every entry as a 16/24 line plus a 2pt gap, which
+// makes the amounts 6pt taller than the title and description beside them.
+// There the second line goes in `secondaryText` instead, which they draw at
+// 14/20; Web hides `secondaryText` in stacked rows.
+function foldSecondaryAmount(amounts: IHistoryAmount[]): IHistoryAmount[] {
+  const [primary, secondary, ...rest] = amounts;
+  if (
+    !primary ||
+    secondary?.tone !== 'secondary' ||
+    secondary.leading ||
+    primary.secondaryText !== undefined ||
+    rest.length
+  )
+    return amounts;
+  return [
+    {
+      ...primary,
+      secondaryText: secondary.text,
+      secondaryTextSegments: secondary.textSegments,
+    },
+  ];
+}
+
+function buildHistoryActivityRowUnchecked({
+  history,
+  intl,
+  tableLayout,
+  isUTXO,
+  localWallet,
+  hideValue,
+  currency,
+  isAllNetworks,
+  networkBadge,
+  tokenFallbackTheme,
+}: {
+  history: IAccountHistoryTx;
+  intl: IntlShape;
+  tableLayout: boolean;
+  isUTXO?: boolean;
+  localWallet?: IPrivacyChainLocalWalletSettings;
+  hideValue: boolean;
+  currency: string;
+  isAllNetworks?: boolean;
+  networkBadge?: IHistoryNetworkBadge;
+  // Inverse colors for a token's letter fallback (web lists only).
+  tokenFallbackTheme?: INativeListTokenFallbackTheme;
+}): {
+  row: ActivityRow & {
+    amounts: IHistoryAmount[];
+    badges: BadgeModel[];
+    presentation: 'stacked' | 'table';
+  };
+  address: string;
+  /** Text of `row.description` in front of its address part; empty without one. */
+  descriptionPrefix: string;
+} {
+  const decodedTx = history.decodedTx;
+  const action = getDisplayedActions({ decodedTx })[0];
+  const status = getHistoryTxDisplayStatus(history);
+  const common = { action, decodedTx, intl, isUTXO };
+  const label = (id: ETranslations) => intl.formatMessage({ id });
+  let title = '';
+  let address = '';
+  let shieldedTargetLabel = '';
+  let leading: LeadingVisual = { kind: 'icon', name: 'Document2Outline' };
+  let amounts: IHistoryAmount[] = [];
+  let secondaryLeading: LeadingVisual | undefined;
+  let icon = 'Document2Outline';
+  const badges: BadgeModel[] = [];
+  if (action.type === EDecodedTxActionType.ASSET_TRANSFER) {
+    const info = getTxActionTransferInfo(common);
+    const privateSend =
+      decodedTx.payload?.type === EOnChainHistoryTxType.PrivateSend;
+    let sends = privateSend
+      ? buildPrivateSendDisplaySends({
+          decodedTx,
+          sends: info.sends,
+          isIndexedHistory: history.isLocalCreated === false,
+          networkLogoURI: decodedTx.networkLogoURI,
+        })
+      : info.sends;
+    let receives = info.receives;
+    address = privateSend
+      ? (decodedTx.payload?.privateSend?.originalRecipient ?? '')
+      : info.transferTarget;
+    if (!privateSend && localWallet && info.transferTargetIsCount) {
+      address = '';
+      shieldedTargetLabel = info.transferTarget;
+    } else if (!privateSend && localWallet) {
+      const target = resolvePrivacyChainTargetDisplay({
+        intl,
+        localWallet: toPrivacyChainLocalWalletDisplay(localWallet),
+        address: info.transferTarget,
+        shielded: info.transferTargetShielded,
+        side: info.transferTargetSide,
+        ownAddresses: collectPrivacyChainOwnAddresses({
+          owner: decodedTx.owner,
+          transfer: action.assetTransfer,
+        }),
+      });
+      address = target?.address ?? '';
+      shieldedTargetLabel = target?.address ? '' : (target?.poolLabel ?? '');
+    } else if (localWallet) {
+      address = getPrivacyChainPublicDisplayAddress({
+        publicAddressPattern: localWallet.publicAddressPattern,
+        address,
+      });
+    }
+    const bothDirections = sends.length > 0 && receives.length > 0;
+    const sendOnly =
+      privateSend ||
+      (sends.length > 0 && receives.length === 0) ||
+      (bothDirections &&
+        isUTXO &&
+        decodedTx.payload?.type === EOnChainHistoryTxType.Send);
+    const receiveOnly =
+      !privateSend &&
+      ((!sends.length && receives.length > 0) ||
+        (bothDirections &&
+          isUTXO &&
+          decodedTx.payload?.type === EOnChainHistoryTxType.Receive));
+    title = info.label;
+    if (sendOnly) {
+      title = label(
+        privateSend
+          ? ETranslations.private_send_private_send
+          : ETranslations.global_send,
+      );
+      icon = 'ArrowTopOutline';
+      leading = tokenVisual(
+        info.sendNFTIcon || info.sendTokenIcon,
+        !!info.sendNFTIcon,
+        { symbol: info.sendTokenSymbol, size: 40, theme: tokenFallbackTheme },
+      );
+    } else if (receiveOnly) {
+      title = label(ETranslations.global_receive);
+      icon = 'ArrowBottomOutline';
+      leading = tokenVisual(
+        info.receiveNFTIcon || info.receiveTokenIcon,
+        !!info.receiveNFTIcon,
+        {
+          symbol: info.receiveTokenSymbol,
+          size: 40,
+          theme: tokenFallbackTheme,
+        },
+      );
+    } else {
+      leading = tokenVisual(
+        info.sendNFTIcon || info.sendTokenIcon,
+        !!(info.sendNFTIcon || info.receiveNFTIcon),
+        { symbol: info.sendTokenSymbol, size: 24, theme: tokenFallbackTheme },
+      );
+      secondaryLeading = tokenVisual(
+        info.receiveNFTIcon || info.receiveTokenIcon,
+        !!(info.sendNFTIcon || info.receiveNFTIcon),
+        {
+          symbol: info.receiveTokenSymbol,
+          size: 24,
+          theme: tokenFallbackTheme,
+        },
+      );
+    }
+    if (tableLayout) {
+      if (sendOnly) receives = [];
+      if (receiveOnly) sends = [];
+      sends = groupTransfersByToken(sends);
+      receives = groupTransfersByToken(receives);
+      if (
+        isUTXO &&
+        !privateSend &&
+        info.sends.length > 0 &&
+        info.receives.length > 0
+      ) {
+        if (sendOnly && sends.length === 1)
+          sends = [
+            {
+              ...sends[0],
+              amount: new BigNumber(decodedTx.nativeAmount ?? 0)
+                .abs()
+                .toFixed(),
+            },
+          ];
+        if (receiveOnly && receives.length === 1)
+          receives = [
+            {
+              ...receives[0],
+              amount: new BigNumber(decodedTx.nativeAmount ?? 0)
+                .abs()
+                .toFixed(),
+            },
+          ];
+      }
+      amounts = expandedAmounts({
+        sends,
+        receives,
+        intl,
+        currency,
+        hideValue,
+        tokenFallbackTheme,
+      });
+    } else {
+      const makeChange = (
+        transfers: IDecodedTxTransferInfo[],
+        receive: boolean,
+      ) =>
+        buildTransferChangeInfo({
+          transfers,
+          changePrefix: receive ? '+' : '-',
+          intl,
+          ...(isUTXO &&
+          !privateSend &&
+          info.sends.length &&
+          info.receives.length
+            ? { isUTXO, nativeAmount: decodedTx.nativeAmount }
+            : {}),
+        });
+      const primary = makeChange(sendOnly ? sends : receives, !sendOnly);
+      amounts.push({
+        key: 'primary',
+        ...formatHistoryNumber(primary.change, {
+          balance: !!primary.change,
+          symbol: primary.changeSymbol,
+          signs: true,
+          hideValue,
+        }),
+        tone: primary.change.includes('+') ? 'positive' : 'primary',
+      });
+      if (sendOnly || receiveOnly) {
+        amounts.push({
+          key: 'secondary',
+          ...formatHistoryNumber(primary.changeDescription, {
+            currency,
+            hideValue,
+          }),
+          tone: 'secondary',
+        });
+      } else {
+        const secondary = makeChange(sends, false);
+        amounts.push({
+          key: 'secondary',
+          ...formatHistoryNumber(secondary.change, {
+            balance: !!secondary.changeSymbol,
+            symbol: secondary.changeSymbol,
+            currency: secondary.changeSymbol ? '' : currency,
+            signs: !!secondary.changeSymbol,
+            hideValue,
+          }),
+          tone: 'secondary',
+        });
+      }
+    }
+    if (!privateSend && decodedTx.actions[0]?.assetTransfer?.isInternalSwap)
+      icon = 'SwitchHorOutline';
+    else if (
+      !privateSend &&
+      decodedTx.actions[0]?.assetTransfer?.isInternalStaking
+    )
+      icon = 'CoinsOutline';
+    // A local-wallet row's server label describes the wrong side; as in
+    // TxActionTransfer, it never overrides Send/Receive.
+    if (privateSend) title = label(ETranslations.private_send_private_send);
+    else if (
+      decodedTx.status !== EDecodedTxStatus.Pending &&
+      info.label &&
+      !localWallet
+    ) {
+      title =
+        formatIndexedHistoryTitle({
+          history,
+          action,
+          intl,
+          directionTitle: sendOnly || receiveOnly ? title : undefined,
+        }) ?? info.label;
+    }
+    if (!info.label && decodedTx.actions[0]?.assetTransfer?.isInternalSwap)
+      title = label(ETranslations.global_swap);
+    else if (
+      !info.label &&
+      decodedTx.actions[0]?.assetTransfer?.isInternalStaking
+    )
+      title = decodedTx.actions[0].assetTransfer.internalStakingLabel ?? '';
+  } else if (action.type === EDecodedTxActionType.TOKEN_APPROVE) {
+    const info = getTxActionTokenApproveInfo(common);
+    const {
+      increase,
+      revoke,
+      title: approvalTitle,
+    } = getHistoryApprovalDisplay(action.tokenApprove, intl);
+    const unlimited =
+      info.approveIsMax ||
+      (increase && !new BigNumber(info.approveAmount).isFinite());
+    const approvalLabel =
+      history.isLocalCreated === false &&
+      decodedTx.payload?.type === EOnChainHistoryTxType.Approve &&
+      decodedTx.payload.label === info.approveLabel
+        ? undefined
+        : info.approveLabel;
+    title = approvalLabel || approvalTitle;
+    address = info.approveSpender;
+    // Table rows draw the approval token as a 20px amount icon.
+    leading = tokenVisual(info.approveIcon, false, {
+      symbol: info.approveSymbol,
+      size: tableLayout ? 20 : 40,
+      theme: tokenFallbackTheme,
+    });
+    icon = revoke ? 'ShieldCheckDoneOutline' : 'UnlockedOutline';
+    let value: Pick<IHistoryAmount, 'text' | 'textSegments'>;
+    if (unlimited) {
+      const unlimitedText = label(
+        ETranslations.swap_page_provider_approve_amount_un_limit,
+      );
+      if (tableLayout) {
+        value = { text: `${unlimitedText} ${info.approveSymbol}`.trimEnd() };
+      } else if (hideValue) {
+        value = { text: `**** ${info.approveSymbol}`.trimEnd() };
+      } else {
+        value = { text: unlimitedText };
+      }
+    } else {
+      value = formatHistoryNumber(info.approveAmount, {
+        balance: true,
+        symbol: info.approveSymbol,
+        hideValue,
+      });
+    }
+    if (increase && !unlimited) {
+      value.text = `+${value.text}`;
+      if (value.textSegments)
+        value.textSegments = [{ text: '+' }, ...value.textSegments];
+    }
+    if (tableLayout) {
+      if (!revoke) amounts = [{ key: 'approval', ...value, leading }];
+    } else
+      amounts = [
+        { key: 'name', text: info.approveName },
+        { key: 'approval', ...value, tone: 'secondary' },
+      ];
+  } else {
+    const functionCall = action.functionCall;
+    const unknown = action.unknownAction;
+    title =
+      formatIndexedHistoryTitle({ history, action, intl }) ??
+      (functionCall
+        ? (functionCall.functionName ?? '')
+        : unknown?.label ||
+          label(ETranslations.transaction__contract_interaction));
+    address = functionCall ? (functionCall.to ?? '') : (unknown?.to ?? '');
+    leading = {
+      kind: 'token',
+      image:
+        functionCall?.icon || unknown?.icon
+          ? {
+              uri: functionCall?.icon || unknown?.icon || '',
+              width: 40,
+              height: 40,
+            }
+          : undefined,
+      fallbackIcon: { name: 'Document2Outline' },
+    };
+  }
+  if (tableLayout) leading = { kind: 'token', fallbackIcon: { name: icon } };
+  const badgeLogoURI = decodedTx.networkLogoURI || networkBadge?.logoURI;
+  const withNetworkBadge = (visual: LeadingVisual): LeadingVisual => {
+    if (!isAllNetworks || visual.kind !== 'token') return visual;
+    if (badgeLogoURI)
+      return {
+        ...visual,
+        networkImage: { uri: badgeLogoURI, width: 16, height: 16 },
+      };
+    if (networkBadge?.letter)
+      return {
+        ...visual,
+        // NativeList cannot mount NetworkAvatar; its text overlay preserves
+        // the initial used for custom networks without a logo.
+        overlays: [
+          ...(visual.overlays ?? []),
+          {
+            position: 'bottomRight',
+            size: 16,
+            text: networkBadge.letter,
+            tintColor: networkBadge.textColor,
+            backgroundColor: networkBadge.backgroundColor,
+          },
+        ],
+      };
+    return visual;
+  };
+  leading = withNetworkBadge(leading);
+  if (secondaryLeading) secondaryLeading = withNetworkBadge(secondaryLeading);
+  if (history.replacedType && status === EDecodedTxStatus.Pending)
+    badges.push({
+      key: 'replacement',
+      text: label(
+        history.replacedType === EReplaceTxType.SpeedUp
+          ? ETranslations.global_sped_up
+          : ETranslations.global_cancelling,
+      ),
+      tone: 'info',
+    });
+  if (status === EDecodedTxStatus.Failed || status === EDecodedTxStatus.Dropped)
+    badges.push({
+      key: 'failed',
+      text: label(ETranslations.global_failed),
+      tone: 'danger',
+    });
+  const risk = decodedTx.riskyLevel;
+  if (risk === TX_RISKY_LEVEL_SPAM)
+    badges.push({
+      key: 'risk',
+      text: label(ETranslations.global_spam),
+      tone: 'neutral',
+    });
+  if (risk === TX_RISKY_LEVEL_MALICIOUS)
+    badges.push({
+      key: 'risk',
+      text: label(ETranslations.global_malicious),
+      tone: 'warning',
+    });
+  if (risk === TX_RISKY_LEVEL_SCAM)
+    badges.push({
+      key: 'risk',
+      text: label(ETranslations.global_scam),
+      tone: 'danger',
+    });
+  if (
+    action.type === EDecodedTxActionType.ASSET_TRANSFER &&
+    !accountUtils.isWatchingAccount({ accountId: decodedTx.accountId })
+  ) {
+    if (decodedTx.kytRiskLevel === EKytRiskLevel.Severe)
+      badges.push({
+        key: 'kyt',
+        text: label(ETranslations.kyt_severe_risk__title),
+        tone: 'danger',
+      });
+    if (decodedTx.kytRiskLevel === EKytRiskLevel.High)
+      badges.push({
+        key: 'kyt',
+        text: label(ETranslations.kyt_high_risk__title),
+        tone: 'warning',
+      });
+  }
+  const isStarknetReceiveOnly =
+    action.type === EDecodedTxActionType.ASSET_TRANSFER &&
+    (action.assetTransfer?.sends.length ?? 0) === 0 &&
+    (action.assetTransfer?.receives.length ?? 0) > 0;
+  const operation = getStarknetHistoryOperationTitle(decodedTx.extraInfo, {
+    isReceive: isStarknetReceiveOnly,
+  });
+  if (operation) {
+    title = formatMockMessage(intl, operation);
+  }
+  const time = decodedTx.updatedAt ?? decodedTx.createdAt;
+  const shortAddress =
+    accountUtils.shortenAddress({ address }) || shieldedTargetLabel;
+  const timeText =
+    time && (tableLayout || !shortAddress)
+      ? formatTime(new Date(time), {
+          hideSeconds: true,
+          hideMilliseconds: true,
+        })
+      : '';
+  // The address part opens the address sheet, the time in front of it does
+  // not. NativeList is told where that part starts (`descriptionActionStart`)
+  // and never reads it out of the string, so the boundary is kept here.
+  const descriptionPrefix = timeText && shortAddress ? `${timeText} • ` : '';
+  const description = `${descriptionPrefix}${shortAddress || timeText}`;
+  const nativeStacked = platformEnv.isNative && !tableLayout;
+  return {
+    address,
+    descriptionPrefix,
+    row: {
+      key: history.id,
+      type: 'activity',
+      leading,
+      secondaryLeading: tableLayout ? undefined : secondaryLeading,
+      title,
+      description,
+      amounts: nativeStacked ? foldSecondaryAmount(amounts) : amounts,
+      badges,
+      presentation: tableLayout ? 'table' : 'stacked',
+      opacity:
+        risk === TX_RISKY_LEVEL_MALICIOUS || risk === TX_RISKY_LEVEL_SCAM
+          ? 0.5
+          : 1,
+      separator: false,
+      style: {
+        container: TOKEN_ROW_CONTAINER_STYLE,
+        horizontalPadding: 12,
+        // Stacked iOS and Android rows match the Spot token rows (8 + 44 + 8
+        // = 60pt); native table rows (wide iPads) keep their 12. Web history
+        // rows pad themselves and ignore this.
+        verticalPadding: nativeStacked ? 8 : 12,
+        lineGap: tableLayout ? 4 : 0,
+        title: {
+          fontSize: tableLayout ? 14 : 16,
+          lineHeight: tableLayout ? 20 : 24,
+          fontWeight: 'medium',
+          lines: 1,
+        },
+        description: { fontSize: 14, lineHeight: 20, lines: 1 },
+        // Native renderers center glyphs only in lines given an explicit
+        // height. The title and description have one; without it the amounts
+        // sit about 2pt lower than the text beside them.
+        ...(nativeStacked
+          ? {
+              primaryAmount: { lineHeight: 24 },
+              secondaryAmount: { lineHeight: 20 },
+            }
+          : {}),
+      },
+    },
+  };
+}
+
+// Match the existing per-row error boundary: one malformed transaction must not
+// prevent the rest of the history from rendering.
+export function buildHistoryActivityRow(
+  params: Parameters<typeof buildHistoryActivityRowUnchecked>[0],
+): ReturnType<typeof buildHistoryActivityRowUnchecked> {
+  try {
+    return buildHistoryActivityRowUnchecked(params);
+  } catch (error) {
+    return {
+      address: '',
+      descriptionPrefix: '',
+      row: {
+        type: 'activity',
+        key: params.history.id,
+        leading: { kind: 'icon', name: 'Document2Outline' },
+        title: error instanceof Error ? error.message : String(error),
+        disabled: true,
+        amounts: [],
+        badges: [],
+        presentation: params.tableLayout ? 'table' : 'stacked',
+      },
+    };
+  }
+}

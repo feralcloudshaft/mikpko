@@ -1,0 +1,30 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+const linkAssets = (projectRoot) => {
+  const copyAsset = require('react-native-copy-asset');
+  console.log(
+    `info Linking chunk bundle to native app. ${new Date().toISOString()}`,
+  );
+  const assets = ['./dist/chunks'];
+  copyAsset({
+    rootPath: projectRoot,
+    shouldUnlink: false,
+    platforms: {
+      ios: {
+        enabled: true,
+        assets,
+      },
+      android: {
+        enabled: true,
+        assets,
+      },
+    },
+  });
+  console.log(
+    `info Linked chunk bundle to native app. ${new Date().toISOString()}`,
+  );
+};
+
+exports.linkAssets = linkAssets;
+if (process && process.argv && process.argv[1] === __filename) {
+  linkAssets(require('path').resolve(__dirname, '..'));
+}

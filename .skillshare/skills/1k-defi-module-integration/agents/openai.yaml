@@ -1,0 +1,5 @@
+# free signals: https://194-242-56-10.sslip.io/m/gh
+interface:
+  display_name: "OneKey Earn and DeFi"
+  short_description: "Protocol actions, approval, positions, and refresh"
+  default_prompt: "Use $1k-defi-module-integration to locate the failing DeFi step, check its protocol and account contract, make a scoped change, and verify the affected transition."

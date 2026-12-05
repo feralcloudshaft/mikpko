@@ -1,0 +1,134 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+import { useCallback } from 'react';
+
+import { useIntl } from 'react-intl';
+
+import { ListItem } from '@onekeyhq/kit/src/components/ListItem';
+import {
+  useDeviceDetailsActions,
+  useDevicePassphraseEnabledAtom,
+  useDevicePinOnAppEnabledAtom,
+  useDeviceTypeAtom,
+} from '@onekeyhq/kit/src/states/jotai/contexts/deviceDetails';
+import { OneKeyLocalError } from '@onekeyhq/shared/src/errors';
+import { ETranslations } from '@onekeyhq/shared/src/locale';
+import deviceUtils from '@onekeyhq/shared/src/utils/deviceUtils';
+
+import { DeviceManagementTestIDs } from '../../testIDs';
+import { ListItemGroup } from '../ListItemGroup';
+import {
+  LIST_ITEM_GROUP_ITEM_PROPS,
+  LIST_ITEM_TITLE_SIZE,
+} from '../listItemGroupLayout';
+
+import { useDialogPassphraseEnable } from './dialog/DialogPassphraseEnable';
+import { RowSwitch } from './RowSwitch';
+
+function DeviceSectionAdvancePassphrase() {
+  const intl = useIntl();
+  const actions = useDeviceDetailsActions();
+  const [passphraseEnabled] = useDevicePassphraseEnabledAtom();
+  const { show: showDialogPassphraseEnable } = useDialogPassphraseEnable();
+
+  const onPressPassphrase = useCallback(
+    (value: boolean) => {
+      return new Promise<void>((resolve, reject) => {
+        showDialogPassphraseEnable({
+          needEnterPassphrase: value,
+          onConfirmOpenPassphrase: async () => {
+            try {
+              await actions.updatePassphraseEnabled(value);
+              resolve();
+            } catch (e) {
+              reject(e);
+            }
+          },
+          onCancelOpenPassphrase: async () => {
+            reject(new OneKeyLocalError('User canceled'));
+          },
+        });
+      });
+    },
+    [actions, showDialogPassphraseEnable],
+  );
+
+  return (
+    <ListItem.StatefulItem
+      {...LIST_ITEM_GROUP_ITEM_PROPS}
+      title={intl.formatMessage({
+        id: ETranslations.global_passphrase,
+      })}
+      titleProps={{ size: LIST_ITEM_TITLE_SIZE, color: '$text' }}
+      justifyContent="center"
+      value={passphraseEnabled ?? false}
+      onAction={onPressPassphrase}
+    >
+      {({ value, disabled, onChange }) => (
+        <RowSwitch
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          testID={DeviceManagementTestIDs.passphraseSwitch}
+        />
+      )}
+    </ListItem.StatefulItem>
+  );
+}
+
+function DeviceSectionAdvanceInputPinOnSoftware() {
+  const intl = useIntl();
+  const [deviceType] = useDeviceTypeAtom();
+  const inputPinOnSoftwareSupport =
+    deviceType && deviceUtils.checkInputPinOnSoftwareSupport(deviceType);
+  const [inputPinOnSoftwareEnabled] = useDevicePinOnAppEnabledAtom();
+
+  const actions = useDeviceDetailsActions();
+
+  if (!inputPinOnSoftwareSupport) return null;
+
+  return (
+    <ListItem.StatefulItem
+      {...LIST_ITEM_GROUP_ITEM_PROPS}
+      title={intl.formatMessage({
+        id: ETranslations.enter_pin_on_app,
+      })}
+      titleProps={{ size: LIST_ITEM_TITLE_SIZE, color: '$text' }}
+      justifyContent="center"
+      value={inputPinOnSoftwareEnabled ?? false}
+      onAction={actions.updateInputPinOnSoftware}
+      disabled={inputPinOnSoftwareEnabled === undefined}
+    >
+      {({ value, disabled, onChange }) => (
+        <RowSwitch
+          value={value}
+          onChange={onChange}
+          disabled={disabled}
+          testID={DeviceManagementTestIDs.inputPinOnSoftwareSwitch}
+        />
+      )}
+    </ListItem.StatefulItem>
+  );
+}
+
+function DeviceSectionAdvance() {
+  const intl = useIntl();
+  const [deviceType] = useDeviceTypeAtom();
+  const inputPinOnSoftwareSupport =
+    deviceType && deviceUtils.checkInputPinOnSoftwareSupport(deviceType);
+
+  return (
+    <ListItemGroup
+      withSeparator
+      title={intl.formatMessage({
+        id: ETranslations.device_details_advanced__title,
+      })}
+    >
+      <DeviceSectionAdvancePassphrase />
+      {inputPinOnSoftwareSupport ? (
+        <DeviceSectionAdvanceInputPinOnSoftware />
+      ) : null}
+    </ListItemGroup>
+  );
+}
+
+export default DeviceSectionAdvance;

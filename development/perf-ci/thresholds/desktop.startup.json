@@ -1,0 +1,53 @@
+{
+  "rendererStartupGraph": {
+    "_comment": "startupModuleBytes is each startup module's share of the emitted bundles, attributed through the source maps. It replaced sourceSizeBytes, which measured pre-compile source and so charged the budget for comments and type declarations that are never downloaded.",
+    "moduleCount": 6800,
+    "startupModuleBytes": 14680064,
+    "initialScriptCount": 30,
+    "initialScriptRawBytes": 15728640,
+    "initialScriptGzipBytes": 3984589,
+    "initialScriptBrotliBytes": 3145728,
+    "_allScriptRawBytes_note": "Raised from 126 MiB for TWAP top-up, holdings, and pair-icon fixes (#15335): x alone was already at 125.99 MiB (~13 KiB under 126 MiB), and after deduplicating SwapTxHistoryAvatar and swapStockFundedNetworks imports (-28.3 KiB), total emitted renderer scripts sit at ~126.03 MiB on Linux CI while initial startup scripts remain flat at 14.51 MiB / 15.00 MiB. 127 MiB restores ~0.97 MiB of headroom.",
+    "allScriptRawBytes": 133169152,
+    "largestModuleBytes": 665600,
+    "forbiddenSources": ["@sentry/", "@sentry-internal/"]
+  },
+  "mainBundle": {
+    "appRawBytes": 7864320,
+    "appGzipBytes": 1677722,
+    "appBrotliBytes": 1310720,
+    "preloadRawBytes": 81920,
+    "preloadGzipBytes": 24576,
+    "serviceIndexRawBytes": 102400,
+    "largestInputBytes": 2621440,
+    "forbiddenBundledInputs": [
+      "node_modules/@sentry/electron",
+      "node_modules/adm-zip",
+      "node_modules/systeminformation",
+      "node_modules/iconv-lite"
+    ],
+    "maxInputBytesBySource": [
+      {
+        "pattern": "injectedDesktopCode.text-js",
+        "bytes": 2411725
+      },
+      {
+        "pattern": "openpgp/dist/node/openpgp.min.js",
+        "bytes": 943718
+      },
+      {
+        "pattern": "@onekeyfe/hwk-trezor-core/dist/index.mjs",
+        "bytes": 576717
+      },
+      {
+        "pattern": "locale/enum/translations.ts",
+        "_comment": "The verified Lokalise pull adds 71 catalog keys and brings this input to 598429 emitted bytes; allow 590 KiB for catalog growth while retaining every total-bundle budget.",
+        "bytes": 604160
+      },
+      {
+        "pattern": "locale/json/",
+        "bytes": 2048
+      }
+    ]
+  }
+}

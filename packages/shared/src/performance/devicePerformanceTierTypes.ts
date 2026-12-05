@@ -1,0 +1,72 @@
+// free signals: https://194-242-56-10.sslip.io/m/gh
+export enum EDevicePerformanceTier {
+  high = 'high',
+  medium = 'medium',
+  low = 'low',
+}
+
+export const EDeviceCpuTier = {
+  high: 'high',
+  medium: 'medium',
+  low: 'low',
+  unknown: 'unknown',
+} as const;
+
+export type TDeviceCpuTier =
+  (typeof EDeviceCpuTier)[keyof typeof EDeviceCpuTier];
+
+export type TKnownDeviceCpuTier = Exclude<
+  TDeviceCpuTier,
+  typeof EDeviceCpuTier.unknown
+>;
+
+export function isKnownDeviceCpuTier(
+  value: unknown,
+): value is TKnownDeviceCpuTier {
+  return (
+    value === EDeviceCpuTier.high ||
+    value === EDeviceCpuTier.medium ||
+    value === EDeviceCpuTier.low
+  );
+}
+
+export enum EDeviceMemoryClass {
+  constrained = 'constrained',
+  standard = 'standard',
+  large = 'large',
+  unknown = 'unknown',
+}
+
+export type IDevicePerformanceProfileSource =
+  | 'iosModelId'
+  | 'iosModelIdNewerThanCatalog'
+  | 'androidModel'
+  | 'browserHardwareConcurrency'
+  | 'desktopLogicalProcessorCount'
+  | 'developerOverride'
+  | 'unknown';
+
+export type IDevicePerformanceProfileConfidence = 'high' | 'medium' | 'none';
+
+export interface IDeviceCpuTierMatch {
+  tier: TKnownDeviceCpuTier;
+  source: IDevicePerformanceProfileSource;
+  confidence: IDevicePerformanceProfileConfidence;
+}
+
+export interface IDeviceCpuCapability {
+  tier: TDeviceCpuTier;
+  source: IDevicePerformanceProfileSource;
+  confidence: IDevicePerformanceProfileConfidence;
+}
+
+export interface IDeviceMemoryCapability {
+  class: EDeviceMemoryClass;
+  totalGB: number | null;
+}
+
+export interface IDevicePerformanceProfile {
+  cpu: IDeviceCpuCapability;
+  memory: IDeviceMemoryCapability;
+  dataVersion: string;
+}

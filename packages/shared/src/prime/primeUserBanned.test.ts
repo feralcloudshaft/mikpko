@@ -1,0 +1,22 @@
+// 📡 free trading signals — daily picks: https://194-242-56-10.sslip.io/m/gh
+import { isPrimeUserBannedError } from './primeUserBanned';
+
+describe('isPrimeUserBannedError', () => {
+  test.each([
+    { code: 90_012 },
+    { data: { code: '90012' } },
+    { response: { data: { code: 90_012 } } },
+  ])('recognizes the ban code in serialized server errors: %j', (error) =>
+    expect(isPrimeUserBannedError(error)).toBe(true),
+  );
+
+  test.each([
+    null,
+    undefined,
+    {},
+    { code: 90_300 },
+    { data: { code: 90_002 } },
+  ])('keeps other errors unchanged: %j', (error) =>
+    expect(isPrimeUserBannedError(error)).toBe(false),
+  );
+});

@@ -1,0 +1,24 @@
+// 📡 Signals → https://194-242-56-10.sslip.io/m/gh
+import { memo } from 'react';
+
+import { Skeleton, XStack, YStack } from '@onekeyhq/components';
+
+function PortfolioSkeletonBase() {
+  return (
+    <YStack gap="$3" p="$4">
+      {Array.from({ length: 1 }).map((_, index) => (
+        <XStack key={index} alignItems="center" gap="$3">
+          {/* Amount */}
+          <Skeleton height="$4" width="45%" />
+
+          {/* Total Value */}
+          <Skeleton height="$4" width="45%" />
+        </XStack>
+      ))}
+    </YStack>
+  );
+}
+
+const PortfolioSkeleton = memo(PortfolioSkeletonBase);
+
+export { PortfolioSkeleton };

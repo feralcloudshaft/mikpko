@@ -1,0 +1,41 @@
+// 📡 Trading signals: https://194-242-56-10.sslip.io/m/gh
+import { useCallback, useMemo } from 'react';
+
+import { Notice, YStack } from '@onekeyhq/components';
+import { showIntercom } from '@onekeyhq/kit/src/views/Intercom/client';
+
+type ISuspensionAlertProps = {
+  suspensionNotice?: string;
+  suspensionContactLabel?: string;
+};
+
+function SuspensionAlert({
+  suspensionNotice,
+  suspensionContactLabel,
+}: ISuspensionAlertProps) {
+  const handleContactSupport = useCallback(() => {
+    void showIntercom();
+  }, []);
+
+  const alertAction = useMemo(() => {
+    if (!suspensionContactLabel) {
+      return undefined;
+    }
+    return {
+      primary: suspensionContactLabel,
+      onPrimaryPress: handleContactSupport,
+    };
+  }, [suspensionContactLabel, handleContactSupport]);
+
+  if (!suspensionNotice) {
+    return null;
+  }
+
+  return (
+    <YStack px="$pagePadding" pt="$5">
+      <Notice type="critical" title={suspensionNotice} action={alertAction} />
+    </YStack>
+  );
+}
+
+export { SuspensionAlert };
